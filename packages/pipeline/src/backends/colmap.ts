@@ -47,33 +47,54 @@ export class ColmapPoseBackend implements PoseBackend {
       { logPath },
     );
 
-    const modelDir = join(sparse, "0");
-    if (!existsSync(modelDir)) {
+    const modelIndices = existsSync(sparse)
+      ? (await readdir(sparse))
+          .filter((name) => /^\d+$/.test(name))
+          .map((name) => Number(name))
+          .sort((a, b) => a - b)
+      : [];
+
+    if (modelIndices.length === 0) {
       throw new Error(
-        `COLMAP could not build a 3D model from these frames (no ${modelDir}). ` +
+        `COLMAP could not build a 3D model from these frames (no ${join(sparse, "0")}). ` +
           `This usually means too little overlap between frames — film slower with more overlap. Log: ${logPath}`,
       );
     }
 
-    await this.run(
-      "colmap",
-      [
-        "model_converter",
-        "--input_path",
-        modelDir,
-        "--output_path",
-        modelDir,
-        "--output_type",
-        "TXT",
-      ],
-      { logPath },
-    );
+    let modelDir = "";
+    let registeredImages = -1;
+    for (const index of modelIndices) {
+      const candidateDir = join(sparse, String(index));
 
-    const imagesTxt = await readFile(join(modelDir, "images.txt"), "utf8");
-    const dataLines = imagesTxt
-      .split("\n")
-      .filter((l) => l.trim() !== "" && !l.startsWith("#"));
-    const registeredImages = Math.floor(dataLines.length / 2);
+      await this.run(
+        "colmap",
+        [
+          "model_converter",
+          "--input_path",
+          candidateDir,
+          "--output_path",
+          candidateDir,
+          "--output_type",
+          "TXT",
+        ],
+        { logPath },
+      );
+
+      const imagesTxt = await readFile(
+        join(candidateDir, "images.txt"),
+        "utf8",
+      );
+      const dataLines = imagesTxt
+        .split("\n")
+        .filter((l) => l.trim() !== "" && !l.startsWith("#"));
+      const candidateRegistered = Math.floor(dataLines.length / 2);
+
+      if (candidateRegistered > registeredImages) {
+        registeredImages = candidateRegistered;
+        modelDir = candidateDir;
+      }
+    }
+
     const totalImages = (await readdir(job.framesDir)).filter((f) =>
       f.endsWith(".jpg"),
     ).length;
