@@ -1,7 +1,7 @@
 # 3DSpacesFromVids — Design Document
 
 **Date:** 2026-08-21
-**Status:** IN PROGRESS — sections 1–2 approved, remaining sections under discussion
+**Status:** APPROVED — all sections reviewed during brainstorming
 
 ## Purpose & context
 
@@ -24,7 +24,7 @@ venues) are possible later directions, not POC requirements.
 | Pipeline language      | TypeScript                                      | User fluent in TS; orchestration is subprocess/API glue; heavy tools stay external CLIs behind interfaces |
 | Architecture principle | Scene package as stable contract                | Pipeline and viewer evolve independently; every backend/capture/viewer is swappable                       |
 
-## Section 1: Architecture overview ✅ approved
+## Section 1: Architecture overview
 
 Monorepo with three parts:
 
@@ -46,7 +46,13 @@ it, neither knows the other's internals. Backends (local Mac / cloud GPU), captu
 sources (stock video / future ARKit app), and viewers (web / future WebXR / future
 native) all swap independently.
 
-## Section 2: Pipeline (TypeScript CLI) ✅ approved
+Reuse note (native/VR futures): three.js code carries into native shells via WebView
+and into VR via WebXR (Quest browser, Safari on visionOS 2+). A fully native
+RealityKit/Metal viewer would be a rewrite of the rendering layer — but the scene
+package (`.ply`/`.spz`; OpenUSD ratified splat support in 2026) is renderer-agnostic,
+so assets always carry over.
+
+## Section 2: Pipeline (TypeScript CLI)
 
 Command shape: `spaces build ./video.mp4 --backend local`
 
@@ -67,13 +73,57 @@ Notes:
 - Errors leave the workspace intact with a clear message; re-running skips
   completed stages.
 
-## Section 3: Viewer — TO BE DESIGNED
+## Section 3: Viewer (three.js web app)
 
-(three.js web app, first-person navigation; details pending discussion)
+Vite + TypeScript + three.js app that loads a scene package:
 
-## Section 4: Roadmap / later stages — TO BE DESIGNED
+- **Splat rendering** — via an existing three.js splat library. Candidates: Spark,
+  GaussianSplats3D (both load `.ply`/`.spz` and integrate as a three.js object).
+  Decision rule: pick at the start of Milestone 2 by testing both against a real
+  scene package from Milestone 1 — criteria are `.spz` support, mobile Safari
+  performance, and maintenance activity. The library sits behind our own thin
+  `SplatRenderer` wrapper so it stays swappable; writing our own rasterizer is a
+  possible later deep-dive, not POC scope.
+- **Navigation (built by us)** — two modes:
+  - _Orbit mode_: spin/zoom around the scene (debugging, overview).
+  - _Walk mode_: first-person WASD/arrows + mouse look on desktop, virtual
+    joystick + drag on mobile. POC: fixed eye height above the floor plane, no
+    collision detection (walking through walls allowed). Collision later, ideally
+    from the LiDAR mesh once the capture app exists.
+- **Loading UX** — progress bar (files are tens of MB even compressed); spawn at
+  the `metadata.json` start position.
+- **Deployment** — static site; hosting a tour = copying viewer + scene package to
+  any static host (GitHub Pages, Netlify).
 
-Candidates discussed: custom ARKit capture app, cloud GPU backend, WebXR mode,
-furniture removal ("defurnishing" — hard, active research; 2D staging commercial today).
+## Section 4: Roadmap
 
-## Section 5: Testing & error handling — TO BE DESIGNED
+- **Milestone 0 — Tooling spike (~half a day):** install COLMAP + Brush + ffmpeg,
+  run them by hand on a short one-room test video. No code. Validates the
+  toolchain on Apple Silicon before building anything around it.
+- **Milestone 1 — Pipeline MVP:** TypeScript CLI wrapping the tools; video in →
+  scene package out.
+- **Milestone 2 — Viewer MVP:** load scene package, orbit + walk modes.
+  **POC finish line: walking through your own room in a browser.**
+- **Milestone 3 — Quality & shareability:** better frame selection, capture
+  technique guide (filming technique is half the quality battle), one-command
+  static export of a shareable tour.
+
+Later stages (each gets its own design cycle):
+
+- **Custom ARKit capture app** (Swift) — poses + LiDAR depth at capture; removes
+  the slow COLMAP stage; enables collision walls and RoomPlan floor plans.
+- **Cloud GPU `TrainBackend`** — same interface, ~10x faster training.
+- **WebXR walk mode** — mostly free thanks to three.js.
+- **Furniture removal** — research-grade in 3D; realistically starts as 2D virtual
+  staging on rendered views, not true 3D defurnishing.
+
+## Section 5: Error handling & testing
+
+- External tools fail opaquely → each stage validates its **output** (did COLMAP
+  register enough frames? does the `.ply` parse?) and reports failures in plain
+  language with the tool's log attached.
+- Unit tests for our own logic (manifest/resume, blur scoring, metadata
+  generation) with mocked subprocesses.
+- One small real fixture video for end-to-end integration testing.
+- Viewer: manual testing — automated visual testing of a splat renderer is not a
+  POC-sized problem.
